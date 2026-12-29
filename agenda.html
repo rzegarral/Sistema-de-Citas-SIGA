@@ -465,9 +465,12 @@
         `<option value="${p.id_profesional}" ${datos.id_profesional === p.id_profesional ? 'selected' : ''}>${p.nombre} ${p.apellido || ''}</option>`
       ).join('');
 
+      const primeraFila = container.querySelector('.fila-servicio');
+      const horaBaseCita = primeraFila?.querySelector('input[name="hora_inicio"]')?.value || '10:00';
+
       const duracionInicial = parseInt(datos.duracion_minutos) || 30;
-      let horaIniVal = datos.hora_inicio ? datos.hora_inicio.substring(0,5) : '10:00';
-      let horaFinVal = datos.hora_fin ? datos.hora_fin.substring(0,5) : '';
+      let horaIniVal = datos.hora_inicio ? datos.hora_inicio.substring(0, 5) : horaBaseCita;
+      let horaFinVal = datos.hora_fin ? datos.hora_fin.substring(0, 5) : '';
       if (!horaFinVal && horaIniVal) {
         const [hh, mm] = horaIniVal.split(':').map(Number);
         const totalMin = hh * 60 + mm + duracionInicial;
@@ -740,9 +743,10 @@
           idCitaFinal = citaNueva.id_cita;
         }
 
-        // 4. Reemplazar detalle_cita (en edición, respaldando antes de borrar)
+        // 4. Reemplazar detalle_cita (en cita nueva, todos heredan hora_inicio de citas)
         const filasParaInsertar = detallesPayload.map(d => ({
           ...d,
+          hora_inicio: !citaEnEdicionId ? horaInicioCita : d.hora_inicio,
           id_cita: idCitaFinal
         }));
 
