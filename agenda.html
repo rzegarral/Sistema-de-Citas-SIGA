@@ -278,9 +278,9 @@
       const { data: citas, error } = await _supabase
         .from('citas')
         .select(`
-          id_cita, fecha, hora_inicio, hora_fin_programada, estado, canal, deposito_monto, deposito_estado, observaciones,
+          id_cita, fecha, hora_inicio, estado_cita, canal, deposito_monto, deposito_estado, observaciones,
           clientes (id_cliente, nombre, apellido, telefono),
-          detalle_cita (id_detalle, id_servicio, id_profesional, hora_inicio, hora_fin, tiempo_reservado, servicios(nombre_servicio))
+          detalle_cita (id_detalle, id_servicio, id_profesional, hora_inicio, hora_fin, duracion_minutos, servicios(nombre_servicio))
         `)
         .eq('fecha', fechaSel);
 
@@ -288,6 +288,11 @@
         grid.innerHTML = `<p class="p-8 text-center text-red-500">Error al cargar citas: ${error.message}</p>`;
         return;
       }
+
+      const citasNormalizadas = (citas || []).map(c => ({
+        ...c,
+        estado: c.estado_cita || 'PENDIENTE'
+      }));
 
       let html = `<div class="grid grid-cols-${listaPersonalTotal.length + 1} border-b border-slate-200 bg-slate-50 font-bold text-xs uppercase text-slate-600">`;
       html += `<div class="p-3 text-center border-r">Horario</div>`;
@@ -323,7 +328,7 @@
             const estaDescansando = estadoTurno === 'DESCANSA';
 
             const citasProf = [];
-            (citas || []).forEach(c => {
+            citasNormalizadas.forEach(c => {
               if (c.detalle_cita) {
                 c.detalle_cita.forEach(det => {
                   if (det.id_profesional === p.id_profesional && det.hora_inicio && det.hora_inicio.substring(0, 5) === horaStr) {
@@ -453,19 +458,19 @@
 
       let opcionesServ = `<option value="" disabled ${!datos.id_servicio ? 'selected' : ''}>-- Seleccione un servicio --</option>`;
       opcionesServ += listaServicios.map(s => 
-        `<option value="${s.id_servicio}" data-tiempo="${s.tiempo_estimado}" data-nombre="${s.nombre_servicio}" ${datos.id_servicio === s.id_servicio ? 'selected' : ''}>${s.nombre_servicio}</option>`
+        `<option value="${s.id_servicio}" data-tiempo="${s.tiempo_estimado || 30}" data-nombre="${s.nombre_servicio}" ${datos.id_servicio === s.id_servicio ? 'selected' : ''}>${s.nombre_servicio}</option>`
       ).join('');
 
       const opcionesPers = listaPersonalTotal.map(p => 
         `<option value="${p.id_profesional}" ${datos.id_profesional === p.id_profesional ? 'selected' : ''}>${p.nombre} ${p.apellido || ''}</option>`
       ).join('');
 
+      const duracionInicial = parseInt(datos.duracion_minutos) || 30;
       let horaIniVal = datos.hora_inicio ? datos.hora_inicio.substring(0,5) : '10:00';
       let horaFinVal = datos.hora_fin ? datos.hora_fin.substring(0,5) : '';
       if (!horaFinVal && horaIniVal) {
         const [hh, mm] = horaIniVal.split(':').map(Number);
-        const tDef = parseInt(datos.tiempo_reservado) || 30;
-        const totalMin = hh * 60 + mm + tDef;
+        const totalMin = hh * 60 + mm + duracionInicial;
         horaFinVal = `${Math.floor(totalMin/60).toString().padStart(2,'0')}:${(totalMin%60).toString().padStart(2,'0')}`;
       }
 
@@ -489,7 +494,7 @@
           <input type="time" name="hora_fin" value="${horaFinVal}" class="w-full border p-1.5 rounded text-sm bg-blue-50 font-bold text-blue-900" title="Hora de término real ajustada por la recepcionista">
         </div>
         <div class="w-full sm:w-20 hidden">
-          <input type="number" name="tiempo_reservado" value="${datos.tiempo_reservado || 30}">
+          <input type="number" name="duracion_minutos" value="${duracionInicial}">
         </div>
         <button type="button" onclick="confirmarYEliminarFila(this)" class="text-red-500 hover:text-red-700 font-bold px-2 py-1 mt-4" title="Eliminar servicio">🗑️</button>
       `;
@@ -508,9 +513,9 @@
       const fila = selectEl.closest('.fila-servicio');
       const inputInicio = fila.querySelector('input[name="hora_inicio"]');
       const inputFin = fila.querySelector('input[name="hora_fin"]');
-      const inputTiempo = fila.querySelector('input[name="tiempo_reservado"]');
+      const inputDuracion = fila.querySelector('input[name="duracion_minutos"]');
 
-      if (inputTiempo) inputTiempo.value = tiempo;
+      if (inputDuracion) inputDuracion.value = tiempo;
 
       if (inputInicio && inputInicio.value) {
         const [hh, mm] = inputInicio.value.split(':').map(Number);
@@ -522,8 +527,8 @@
     function actualizarHoraFinAutomatica(inputInicioEl) {
       const fila = inputInicioEl.closest('.fila-servicio');
       const inputFin = fila.querySelector('input[name="hora_fin"]');
-      const inputTiempo = fila.querySelector('input[name="tiempo_reservado"]');
-      const tiempo = parseInt(inputTiempo.value) || 30;
+      const inputDuracion = fila.querySelector('input[name="duracion_minutos"]');
+      const tiempo = parseInt(inputDuracion?.value) || 30;
 
       if (inputInicioEl.value) {
         const [hh, mm] = inputInicioEl.value.split(':').map(Number);
@@ -570,7 +575,7 @@
       }
 
       document.getElementById('citaCanal').value = cita.canal || 'TELEFONO';
-      document.getElementById('citaEstado').value = cita.estado || 'PENDIENTE';
+      document.getElementById('citaEstado').value = cita.estado_cita || cita.estado || 'PENDIENTE';
       document.getElementById('citaDepositoMonto').value = cita.deposito_monto || 0;
       document.getElementById('citaDepositoEstado').value = cita.deposito_estado || 'NO_CORRESPONDE';
       document.getElementById('citaObservaciones').value = cita.observaciones || '';
@@ -624,196 +629,27 @@
       }
 
       const primeraFila = document.querySelector('.fila-servicio');
-      const horaServicio = primeraFila ? primeraFila.querySelector('input[name="hora_inicio"]').value : (citaActualSeleccionada ? citaActualSeleccionada.hora_inicio.substring(0,5) : "10:00");
+      const horaServicio = primeraFila
+        ? primeraFila.querySelector('input[name="hora_inicio"]').value
+        : (citaActualSeleccionada?.hora_inicio ? citaActualSeleccionada.hora_inicio.substring(0,5) : "10:00");
 
       const texto1 = configNegocio['TEXTO1'] || "Listo quedó agendada";
       const texto2 = configNegocio['TEXTO2'] || "Por favor, venir puntual para no perder turno ni adelanto ( max. 10 min.)";
       const negocio = configNegocio['NOMBRE_NEGOCIO'] || "Tienda 114";
       const direccion = "Av. Caminos del Inca 257 - 269, Chacarilla - Santiago de Surco";
-      const referencia = "Centro Comercial Caminos del Inca II Etapa";
+      const referencia = "Centro Comercial Caminos del Inca II";
 
-      let telefonoLimpio = telCliente.replace(/\D/g, '');
-      let telefonoFormateado = `+${telefonoLimpio}`;
-      if (telefonoLimpio.startsWith('51') && telefonoLimpio.length === 11) {
-        const codigo = telefonoLimpio.substring(0, 2);
-        const parte1 = telefonoLimpio.substring(2, 5);
-        const parte2 = telefonoLimpio.substring(5, 8);
-        const parte3 = telefonoLimpio.substring(8, 11);
-        telefonoFormateado = `+${codigo} - ${parte1} ${parte2} ${parte3}`;
-      } else if (telefonoLimpio.length === 9) {
-        const parte1 = telefonoLimpio.substring(0, 3);
-        const parte2 = telefonoLimpio.substring(3, 6);
-        const parte3 = telefonoLimpio.substring(6, 9);
-        telefonoFormateado = `+51 - ${parte1} ${parte2} ${parte3}`;
-      }
-
-      let mensaje = `${texto1}\n\n`;
-      mensaje += `${nombreCliente}\n`;
-      mensaje += `${negocio}\n`;
-      mensaje += `${direccion}\n`;
-      mensaje += `${referencia}\n`;
-      
-      mensaje += `\nHora : ${horaServicio}\n`;
-      mensaje += `La Fecha Prevista para el Servicio\n${fechaFormateada}\n`;
-      
-      mensaje += `\nServicio${nombresServicios.length > 1 ? 's' : ''}:\n`;
-      nombresServicios.forEach(s => {
-        mensaje += `- ${s}\n`;
-      });
-
-      mensaje += `\nTelefono : ${telefonoFormateado}\n`;
-      mensaje += `\n${texto2}\n`;
-      mensaje += `\n! La esperamos !`;
-
-      const urlWhatsapp = `https://wa.me/${telefonoLimpio}?text=${encodeURIComponent(mensaje)}`;
-      window.open(urlWhatsapp, '_blank');
+      const mensaje = encodeURIComponent(
+        `Hola ${nombreCliente}, ${texto1} su cita para ${nombresServicios.join(', ')} el ${fechaFormateada} a las ${horaServicio} en ${negocio} (${direccion} - ${referencia}). ${texto2}`
+      );
+      const telLimpio = telCliente.replace(/\D/g, '');
+      window.open(`https://wa.me/${telLimpio}?text=${mensaje}`, '_blank');
     }
 
-    async function guardarCita(e) {
-      e.preventDefault();
-      const fecha = document.getElementById('inputFechaAgenda').value;
-      let tel = document.getElementById('citaTelefono').value.trim();
-      const nom = document.getElementById('citaNombreCliente').value.trim();
-      const canal = document.getElementById('citaCanal').value;
-      const estado = document.getElementById('citaEstado').value;
-      const depMonto = parseFloat(document.getElementById('citaDepositoMonto').value) || 0;
-      const depEstado = document.getElementById('citaDepositoEstado').value;
-      const observaciones = document.getElementById('citaObservaciones').value;
-
-      if (!tel.startsWith(prefijoPais) && tel.length <= 9) {
-        tel = prefijoPais + tel;
-      }
-
-      const filas = document.querySelectorAll('.fila-servicio');
-      if (filas.length === 0) {
-        alert("Debe agregar al menos un servicio a la cita.");
-        return;
-      }
-
-      let detallesCitaPayload = [];
-      let minHoraInicio = "23:59";
-      let maxHoraFin = "00:00";
-
-      for (let f of filas) {
-        const idServicio = f.querySelector('select[name="id_servicio"]').value;
-        if (!idServicio) {
-          alert("Por favor seleccione un servicio válido en todas las filas.");
-          return;
-        }
-        const idProfesional = f.querySelector('select[name="id_profesional"]').value;
-        const hInicio = f.querySelector('input[name="hora_inicio"]').value;
-        const hFinInput = f.querySelector('input[name="hora_fin"]').value;
-        const tRes = parseInt(f.querySelector('input[name="tiempo_reservado"]').value) || 30;
-
-        const hFinStr = hFinInput ? (hFinInput.length === 5 ? hFinInput + ':00' : hFinInput) : (hInicio + ':00');
-
-        if (hInicio < minHoraInicio) minHoraInicio = hInicio + ':00';
-        if (hFinStr > maxHoraFin) maxHoraFin = hFinStr;
-
-        const servObj = listaServicios.find(s => s.id_servicio === idServicio);
-
-        const [hhI, mmI] = hInicio.split(':').map(Number);
-        const [hhF, mmF] = hFinInput.split(':').map(Number);
-        const minutosReales = Math.max(5, (hhF * 60 + mmF) - (hhI * 60 + mmI));
-
-        detallesCitaPayload.push({
-          id_servicio: idServicio,
-          id_profesional: idProfesional,
-          tiempo_estimado: servObj ? servObj.tiempo_estimado : tRes,
-          tiempo_reservado: minutosReales,
-          hora_inicio: hInicio + ':00',
-          hora_fin: hFinStr
-        });
-      }
-
-      const ahoraMadrid = new Date();
-      const horaPeru = new Date(ahoraMadrid.getTime() - (7 * 60 * 60 * 1000));
-      const hoyPeruStr = horaPeru.toISOString().split('T')[0];
-      const horaActualPeru = horaPeru.getHours();
-
-      if (!citaEnEdicionId && fecha === hoyPeruStr && horaActualPeru >= 16) {
-        alert(`Regla de Negocio: Son las ${horaActualPeru}:00 hrs en Perú. Las citas para el mismo día solo se aceptan hasta las 4:00 PM.`);
-        return;
-      }
-
-      let idCliente = idClienteEncontrado;
-      if (!idCliente) {
-        const { data: clienteExistente } = await _supabase.from('clientes').select('*').eq('telefono', tel).maybeSingle();
-        if (clienteExistente) {
-          idCliente = clienteExistente.id_cliente;
-        } else {
-          const idNuevoCliente = 'CLI-' + Date.now();
-          const { error: errCli } = await _supabase.from('clientes').insert([{
-            id_cliente: idNuevoCliente,
-            nombre: nom,
-            telefono: tel,
-            activo: true
-          }]);
-          if (errCli) { alert("Error al registrar cliente: " + errCli.message); return; }
-          idCliente = idNuevoCliente;
-        }
-      }
-
-      if (citaEnEdicionId) {
-        const { error: errUpd } = await _supabase.from('citas').update({
-          id_cliente: idCliente,
-          fecha: fecha,
-          hora_inicio: minHoraInicio,
-          hora_fin_programada: maxHoraFin,
-          canal: canal,
-          estado: estado,
-          deposito_monto: depMonto,
-          deposito_estado: depEstado,
-          observaciones: observaciones
-        }).eq('id_cita', citaEnEdicionId);
-
-        if (errUpd) { alert("Error al actualizar cita: " + errUpd.message); return; }
-
-        await _supabase.from('detalle_cita').delete().eq('id_cita', citaEnEdicionId);
-        const detallesConId = detallesCitaPayload.map(d => ({ ...d, id_cita: citaEnEdicionId }));
-        const { error: errDet } = await _supabase.from('detalle_cita').insert(detallesConId);
-        if (errDet) { alert("Error al actualizar detalles: " + errDet.message); return; }
-
-      } else {
-        const { data: nuevaCita, error: errCita } = await _supabase.from('citas').insert([{
-          id_cliente: idCliente,
-          fecha: fecha,
-          hora_inicio: minHoraInicio,
-          hora_fin_programada: maxHoraFin,
-          canal: canal,
-          estado: estado,
-          deposito_monto: depMonto,
-          deposito_estado: depEstado,
-          observaciones: observaciones
-        }]).select().single();
-
-        if (errCita) { alert("Error al guardar la cita: " + errCita.message); return; }
-
-        const detallesConId = detallesCitaPayload.map(d => ({ ...d, id_cita: nuevaCita.id_cita }));
-        const { error: errDet } = await _supabase.from('detalle_cita').insert(detallesConId);
-        if (errDet) { alert("Error al registrar detalle: " + errDet.message); return; }
-      }
-
-      cerrarModalCita();
-      cargarAgenda();
-    }
-
-    async function eliminarCitaActual() {
-      if (!citaEnEdicionId) return;
-      if (!confirm("¿Está plenamente seguro de eliminar esta cita de forma permanente?")) return;
-
-      await _supabase.from('detalle_cita').delete().eq('id_cita', citaEnEdicionId);
-      const { error } = await _supabase.from('citas').delete().eq('id_cita', citaEnEdicionId);
-
-      if (error) {
-        alert("Error al eliminar: " + error.message);
-      } else {
-        cerrarModalCita();
-        cargarAgenda();
-      }
-    }
-
-    cargarCatalogos().then(() => irHoy());
+    (async function init() {
+      await cargarCatalogos();
+      irHoy();
+    })();
   </script>
 </body>
 </html>
