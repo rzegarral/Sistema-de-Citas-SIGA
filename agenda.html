@@ -217,9 +217,9 @@
 
     async function cargarCatalogos() {
       await cargarConfiguracion();
-      const { data: servs } = await _supabase.from('servicios').select('*').eq('activo', true);
+      const { data: servs } = await _supabase.from('servicios').select('id_servicio, nombre_servicio, tiempo_estimado, precio, activo').eq('activo', true);
       const { data: pers } = await _supabase.from('personal').select('*').eq('activo', true).eq('tipo_personal', 'ATENCION_CLIENTE');
-      const { data: hors } = await _supabase.from('horarios').select('*');
+      const { data: hors } = await _supabase.from('horarios').select('id, id_profesional, dia_semana, estado, observaciones');
       
       listaServicios = servs || [];
       listaPersonalTotal = pers || [];
@@ -278,9 +278,9 @@
       const { data: citas, error } = await _supabase
         .from('citas')
         .select(`
-          id_cita, fecha, hora_inicio, estado_cita, canal, deposito_monto, deposito_estado, observaciones,
-          clientes (id_cliente, nombre, apellido, telefono),
-          detalle_cita (id_detalle, id_servicio, id_profesional, hora_inicio, hora_fin, duracion_minutos, servicios(nombre_servicio))
+          id_cita, id_cliente, fecha, hora_inicio, canal, estado_cita, estado, deposito_monto, deposito_estado, comprobante, fecha_registro, observaciones,
+          clientes (id_cliente, nombre, telefono),
+          detalle_cita (id_detalle, id_cita, id_servicio, id_profesional, precio_aplicado, duracion_minutos, observaciones, hora_inicio, hora_fin, estado_reg, servicios(nombre_servicio))
         `)
         .eq('fecha', fechaSel);
 
@@ -291,7 +291,7 @@
 
       const citasNormalizadas = (citas || []).map(c => ({
         ...c,
-        estado: c.estado_cita || 'PENDIENTE'
+        estado: c.estado_cita || c.estado || 'PENDIENTE'
       }));
 
       let html = `<div class="grid grid-cols-${listaPersonalTotal.length + 1} border-b border-slate-200 bg-slate-50 font-bold text-xs uppercase text-slate-600">`;
@@ -438,10 +438,10 @@
         telefonoFinal = prefijoPais + telInput;
       }
 
-      const { data } = await _supabase.from('clientes').select('*').eq('telefono', telefonoFinal).maybeSingle();
+      const { data } = await _supabase.from('clientes').select('id_cliente, nombre, telefono').eq('telefono', telefonoFinal).maybeSingle();
       
       if (data) {
-        document.getElementById('citaNombreCliente').value = `${data.nombre} ${data.apellido || ''}`.trim();
+        document.getElementById('citaNombreCliente').value = `${data.nombre || ''}`.trim();
         idClienteEncontrado = data.id_cliente;
         lblEstado.className = "text-[11px] font-semibold mt-1 block text-emerald-600";
         lblEstado.innerText = "✓ Cliente existente encontrado";
@@ -568,7 +568,7 @@
 
       if (cita.clientes) {
         document.getElementById('citaTelefono').value = cita.clientes.telefono || '';
-        document.getElementById('citaNombreCliente').value = `${cita.clientes.nombre} ${cita.clientes.apellido || ''}`.trim();
+        document.getElementById('citaNombreCliente').value = `${cita.clientes.nombre || ''}`.trim();
         idClienteEncontrado = cita.clientes.id_cliente;
         document.getElementById('labelEstadoCliente').className = "text-[11px] font-semibold mt-1 block text-emerald-600";
         document.getElementById('labelEstadoCliente').innerText = "✓ Cliente cargado";
