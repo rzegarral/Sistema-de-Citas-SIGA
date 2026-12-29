@@ -155,6 +155,7 @@
     let idClienteEncontrado = null;
     let citaEnEdicionId = null;
     let citaActualSeleccionada = null;
+    let horaBaseNuevaCita = '10:00';
 
     function obtenerColorUnicoCita(idCita) {
       if (!idCita) return '#1e293b';
@@ -466,12 +467,18 @@
       ).join('');
 
       const primeraFila = container.querySelector('.fila-servicio');
-      const horaBaseCita = primeraFila?.querySelector('input[name="hora_inicio"]')?.value || '10:00';
+      const horaPrimeraFila = primeraFila?.querySelector('input[name="hora_inicio"]')?.value;
+      const horaCitaActual = citaActualSeleccionada?.hora_inicio
+        ? citaActualSeleccionada.hora_inicio.substring(0, 5)
+        : null;
+      const horaBaseCita = horaPrimeraFila || horaCitaActual || horaBaseNuevaCita || '10:00';
 
       const duracionInicial = parseInt(datos.duracion_minutos) || 30;
-      let horaIniVal = datos.hora_inicio ? datos.hora_inicio.substring(0, 5) : horaBaseCita;
+      const tieneHoraPropia = Boolean(datos.hora_inicio);
+      let horaIniVal = tieneHoraPropia ? datos.hora_inicio.substring(0, 5) : horaBaseCita;
+
       let horaFinVal = datos.hora_fin ? datos.hora_fin.substring(0, 5) : '';
-      if (!horaFinVal && horaIniVal) {
+      if ((!horaFinVal || !tieneHoraPropia) && horaIniVal) {
         const [hh, mm] = horaIniVal.split(':').map(Number);
         const totalMin = hh * 60 + mm + duracionInicial;
         horaFinVal = `${Math.floor(totalMin/60).toString().padStart(2,'0')}:${(totalMin%60).toString().padStart(2,'0')}`;
@@ -543,6 +550,7 @@
     function abrirModalNuevaCita(hora = '10:00', idProf = '') {
       citaEnEdicionId = null;
       citaActualSeleccionada = null;
+      horaBaseNuevaCita = hora || '10:00';
       document.getElementById('modalCitaTitle').innerText = "➕ Programar Nueva Cita";
       document.getElementById('btnEliminarCita').classList.add('hidden');
       document.getElementById('btnEnviarWhatsapp').classList.add('hidden');
@@ -558,7 +566,7 @@
       evaluarReglasCanal();
       document.getElementById('contenedorServicios').innerHTML = '';
       
-      agregarFilaServicio({ hora_inicio: hora, id_profesional: idProf });
+      agregarFilaServicio({ hora_inicio: horaBaseNuevaCita, id_profesional: idProf });
       document.getElementById('modalCita').classList.remove('hidden');
     }
 
@@ -743,10 +751,9 @@
           idCitaFinal = citaNueva.id_cita;
         }
 
-        // 4. Reemplazar detalle_cita (en cita nueva, todos heredan hora_inicio de citas)
+        // 4. Reemplazar detalle_cita (respetando ediciones manuales por fila)
         const filasParaInsertar = detallesPayload.map(d => ({
           ...d,
-          hora_inicio: !citaEnEdicionId ? horaInicioCita : d.hora_inicio,
           id_cita: idCitaFinal
         }));
 
